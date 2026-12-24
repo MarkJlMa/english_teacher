@@ -2,8 +2,10 @@ import http from 'node:http';
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { handleChat, HttpError } from './chat.js';
+import { handleChat } from './chat.js';
+import { HttpError } from './errors.js';
 import { SCENARIOS, PERSONAS } from './scenarios.js';
+import { PROVIDERS } from './providers.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.resolve(here, '..', 'web');
@@ -82,7 +84,12 @@ export function createServer({ config, upstreamFetch = fetch }) {
     }
 
     if (pathname === '/api/catalog' && req.method === 'GET') {
-      sendJson(res, 200, { personas: PERSONAS, scenarios: SCENARIOS });
+      sendJson(res, 200, { personas: PERSONAS, scenarios: SCENARIOS, providers: PROVIDERS });
+      return;
+    }
+
+    if (pathname === '/api/config-status' && req.method === 'GET') {
+      sendJson(res, 200, { hasEnvKey: Boolean(config.llmApiKey), envModel: config.llmModel });
       return;
     }
 

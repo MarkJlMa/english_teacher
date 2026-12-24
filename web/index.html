@@ -16,7 +16,10 @@
           <p>情景口语陪练 · B1</p>
         </div>
       </div>
-      <div class="topbar-note">Speak English · Stay in character</div>
+      <div class="topbar-right">
+        <span id="provider-badge" class="provider-badge">未配置模型</span>
+        <button id="btn-settings" class="btn btn-subtle" type="button">模型设置</button>
+      </div>
     </header>
 
     <div id="error-banner" class="error-banner" hidden>
@@ -94,6 +97,43 @@
         </div>
       </section>
     </main>
+    <div id="settings-overlay" class="modal-overlay" hidden>
+      <div class="modal card" role="dialog" aria-modal="true" aria-labelledby="settings-title">
+        <div class="modal-head">
+          <h2 id="settings-title">模型设置</h2>
+          <button id="btn-close-settings" class="btn btn-subtle" type="button">关闭</button>
+        </div>
+        <p class="modal-intro">选择任意主流大模型厂商并填入自己的 Key。配置只存在本浏览器，由本地代理直接转发到所选厂商。</p>
+        <div class="field">
+          <label for="setting-provider">Provider</label>
+          <select id="setting-provider"></select>
+        </div>
+        <div class="field-row">
+          <div class="field">
+            <label for="setting-base-url">Base URL</label>
+            <input id="setting-base-url" type="text" placeholder="https://..." autocomplete="off" />
+          </div>
+          <div class="field">
+            <label for="setting-model">模型名 <span id="setting-protocol" class="protocol-tag"></span></label>
+            <input id="setting-model" type="text" list="model-suggestions" placeholder="例如 deepseek-chat" autocomplete="off" />
+            <datalist id="model-suggestions"></datalist>
+          </div>
+        </div>
+        <div class="field">
+          <label for="setting-api-key">API Key</label>
+          <div class="key-row">
+            <input id="setting-api-key" type="password" placeholder="填入所选厂商的 API Key" autocomplete="off" />
+            <button id="btn-toggle-key" class="btn btn-subtle" type="button">显示</button>
+          </div>
+        </div>
+        <div id="setting-hint" class="setting-hint"></div>
+        <div class="modal-actions">
+          <button id="btn-save-settings" class="btn btn-primary" type="button">保存设置</button>
+          <button id="btn-clear-key" class="btn btn-subtle" type="button">清除 Key</button>
+          <button id="btn-reset-settings" class="btn btn-ghost" type="button">恢复 .env 兜底</button>
+        </div>
+      </div>
+    </div>
   </div>
   <script type="module" src="/app.js"></script>
 </body>

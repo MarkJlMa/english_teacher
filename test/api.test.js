@@ -220,3 +220,113 @@ test('rejects Chinese teacher replies and drops pairs with no actual correction'
     assert.deepEqual((await response.json()).expressionPairs, []);
   });
 });
+
+test('uses browser provider config over .env for OpenAI-compatible vendors', async () => {
+  let capturedUrl;
+  let capturedBody;
+  let capturedAuth;
+  const upstreamFetch = stubUpstream(
+    JSON.stringify({ teacherReply: 'Great! Hot or iced?', expressionPairs: [] }),
+    (url, body, options) => { capturedUrl = url; capturedBody = body; capturedAuth = options.headers.authorization; },
+  );
+
+  await withServer({ upstreamFetch }, async (base) => {
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        scenarioId: 'cafe-order',
+        provider: {
+          providerId: 'deepseek',
+          protocol: 'openai',
+          baseUrl: 'https://api.deepseek.com/v1',
+          apiKey: 'browser-deepseek-key',
+          model: 'deepseek-chat',
+        },
+        turns: [{ role: 'learner', content: 'I would like a latte' }],
+      }),
+    });
+    assert.equal(response.status, 200);
+    const responseText = await response.text();
+    assert.doesNotMatch(responseText, /browser-deepseek-key/);
+  });
+
+  assert.equal(capturedUrl, 'https://api.deepseek.com/v1/chat/completions');
+  assert.equal(capturedAuth, 'Bearer browser-deepseek-key');
+  assert.equal(capturedBody.model, 'deepseek-chat');
+});
+
+test('speaks Anthropic Messages protocol and normalizes its text blocks', async () => {
+  let capturedUrl;
+  let capturedBody;
+  let capturedHeaders;
+  const upstreamFetch = async (url, options) => {
+    capturedUrl = url;
+    capturedBody = JSON.parse(options.body);
+    capturedHeaders = options.headers;
+    return new Response(JSON.stringify({
+      content: [{ type: 'text', text: JSON.stringify({ teacherReply: 'Nice! What size?', expressionPairs: [] }) }],
+    }), { status: 200, headers: { 'content-type': 'application/json' } });
+  };
+
+  await withServer({ upstreamFetch }, async (base) => {
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        scenarioId: 'cafe-order',
+        provider: {
+          providerId: 'anthropic',
+          protocol: 'anthropic',
+          baseUrl: 'https://api.anthropic.com/v1',
+          apiKey: 'browser-claude-key',
+          model: 'claude-sonnet-4-5',
+        },
+        turns: [{ role: 'learner', content: 'I want a coffee' }],
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).teacherReply, 'Nice! What size?');
+  });
+
+  assert.equal(capturedUrl, 'https://api.anthropic.com/v1/messages');
+  assert.equal(capturedHeaders['x-api-key'], 'browser-claude-key');
+  assert.equal(capturedHeaders['anthropic-version'], '2023-06-01');
+  assert.equal(capturedBody.model, 'claude-sonnet-4-5');
+  assert.equal(capturedBody.messages[0].role, 'user');
+  assert.match(capturedBody.system, /B1/);
+});
+
+test('rejects unsafe base URLs and missing browser keys', async () => {
+  let unsafe;
+  await withServer({ upstreamFetch: stubUpstream('{}') }, async (base) => {
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        scenarioId: 'cafe-order',
+        provider: { providerId: 'custom', baseUrl: 'http://192.168.1.10/v1', apiKey: 'k', model: 'm' },
+        turns: [{ role: 'learner', content: 'hello' }],
+      }),
+    });
+    unsafe = { status: response.status, body: await response.json() };
+  });
+  assert.equal(unsafe.status, 400);
+  assert.match(unsafe.body.error, /https:\/\//);
+
+  let missingKey;
+  await withServer({ config: testConfig({ llmApiKey: '' }), upstreamFetch: stubUpstream('{}') }, async (base) => {
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        scenarioId: 'cafe-order',
+        provider: { providerId: 'openai', baseUrl: 'https://api.openai.com/v1', apiKey: '', model: 'gpt-4o-mini' },
+        turns: [{ role: 'learner', content: 'hello' }],
+      }),
+    });
+    missingKey = { status: response.status, body: await response.json() };
+  });
+  assert.equal(missingKey.status, 400);
+  assert.match(missingKey.body.error, /API Key/);
+});

@@ -20,6 +20,10 @@ _Avoid_: Task, Fit task
 The chosen visual and vocal identity of the **Teacher** (female or male), picked on the home screen and switchable mid-conversation without interrupting the **Scenario**; portrait and TTS voice change together.
 _Avoid_: Avatar, Character skin, Teacher image
 
+**Provider**:
+An LLM service chosen by the **Learner** in the browser, identified by a protocol, base URL, model name, and API key, and used by the local proxy to produce the **Teacher**'s replies.
+_Avoid_: Vendor, Model service, Backend
+
 **Correction**:
 The **Teacher**'s in-character restatement of the **Learner**'s utterance in correct, natural English, followed immediately by a new question within the same **Scenario**. Explicit errors are always restated; idiomatic upgrades are occasional and at most one per turn. It never breaks character or switches to Chinese.
 _Avoid_: Feedback, Error report, Grammar note

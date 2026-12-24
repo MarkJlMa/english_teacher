@@ -1,8 +1,13 @@
 const el = (id) => document.getElementById(id);
 
+const PROVIDER_STORAGE_KEY = 'english_teacher_provider_v1';
+
 const state = {
   personas: [],
   scenarios: [],
+  providers: [],
+  providerConfig: null,
+  envHasKey: false,
   persona: null,
   scenario: null,
   turns: [],
@@ -305,6 +310,133 @@ function startRecognition() {
   }
 }
 
+function getProviderForRequest() {
+  const cfg = state.providerConfig;
+  if (!cfg) return undefined;
+  const preset = state.providers.find((p) => p.id === cfg.providerId);
+  const keyOptional = Boolean(preset?.keyOptional || cfg.keyOptional);
+  if (!cfg.apiKey && !keyOptional) return undefined;
+  return {
+    providerId: cfg.providerId,
+    protocol: cfg.protocol || preset?.protocol || 'openai',
+    baseUrl: cfg.baseUrl || preset?.baseUrl || '',
+    apiKey: cfg.apiKey || '',
+    model: cfg.model || preset?.defaultModel || '',
+    keyOptional,
+  };
+}
+
+function refreshProviderBadge() {
+  const badge = el('provider-badge');
+  const cfg = state.providerConfig;
+  const preset = state.providers.find((p) => p.id === cfg?.providerId);
+  const provider = getProviderForRequest();
+  if (provider && provider.model) {
+    badge.textContent = `${preset?.name || cfg.providerId} · ${provider.model}`;
+    badge.classList.add('configured');
+  } else if (provider) {
+    badge.textContent = `${preset?.name || cfg.providerId} · 待填模型`;
+    badge.classList.add('configured');
+  } else {
+    badge.textContent = state.envHasKey ? '使用 .env 配置' : '未配置模型 · 点击设置';
+    badge.classList.remove('configured');
+  }
+}
+
+function loadProviderConfig() {
+  try {
+    const raw = window.localStorage.getItem(PROVIDER_STORAGE_KEY);
+    state.providerConfig = raw ? JSON.parse(raw) : null;
+  } catch {
+    state.providerConfig = null;
+  }
+}
+
+function persistProviderConfig() {
+  try {
+    if (state.providerConfig) {
+      window.localStorage.setItem(PROVIDER_STORAGE_KEY, JSON.stringify(state.providerConfig));
+    } else {
+      window.localStorage.removeItem(PROVIDER_STORAGE_KEY);
+    }
+  } catch {
+    showError('无法写入浏览器本地存储，请检查浏览器隐私设置。');
+  }
+  refreshProviderBadge();
+}
+
+function populateProviderSelect() {
+  const select = el('setting-provider');
+  select.replaceChildren();
+  const groups = new Map();
+  for (const provider of state.providers) {
+    if (!groups.has(provider.group)) groups.set(provider.group, []);
+    groups.get(provider.group).push(provider);
+  }
+  for (const [group, providers] of groups) {
+    const optgroup = document.createElement('optgroup');
+    optgroup.label = group;
+    for (const provider of providers) {
+      const option = document.createElement('option');
+      option.value = provider.id;
+      option.textContent = provider.name;
+      optgroup.append(option);
+    }
+    select.append(optgroup);
+  }
+}
+
+function applyProviderToForm(providerId) {
+  const provider = state.providers.find((p) => p.id === providerId) ?? state.providers[0];
+  if (!provider) return;
+  el('setting-provider').value = provider.id;
+  el('setting-base-url').value = provider.baseUrl;
+  el('setting-model').value = provider.defaultModel;
+  el('setting-protocol').textContent = provider.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容';
+  const datalist = el('model-suggestions');
+  datalist.replaceChildren();
+  for (const model of provider.suggestedModels ?? []) {
+    const option = document.createElement('option');
+    option.value = model;
+    datalist.append(option);
+  }
+  el('setting-hint').textContent = provider.modelHint || '模型名可按你的账号实际可用模型自由修改；Key 只存本浏览器，不写入项目文件或第三方服务。';
+  el('setting-hint').classList.remove('warn');
+}
+
+function openSettings() {
+  const cfg = state.providerConfig ?? {};
+  populateProviderSelect();
+  applyProviderToForm(cfg.providerId || state.providers[0]?.id);
+  if (cfg.baseUrl !== undefined) el('setting-base-url').value = cfg.baseUrl;
+  if (cfg.model !== undefined) el('setting-model').value = cfg.model;
+  el('setting-api-key').value = cfg.apiKey || '';
+  el('setting-api-key').type = 'password';
+  el('btn-toggle-key').textContent = '显示';
+  el('settings-overlay').hidden = false;
+}
+
+function closeSettings() {
+  el('settings-overlay').hidden = true;
+}
+
+function saveSettings() {
+  const providerId = el('setting-provider').value;
+  const preset = state.providers.find((p) => p.id === providerId);
+  state.providerConfig = {
+    providerId,
+    protocol: preset?.protocol || 'openai',
+    baseUrl: el('setting-base-url').value.trim(),
+    model: el('setting-model').value.trim(),
+    apiKey: el('setting-api-key').value.trim(),
+    keyOptional: Boolean(preset?.keyOptional),
+  };
+  persistProviderConfig();
+  clearError();
+  closeSettings();
+  setStatus(`已保存模型设置：${preset?.name || providerId}`);
+}
+
 async function sendTurn(text) {
   if (state.waiting || !state.scenario || !text.trim()) return;
   clearError();
@@ -327,10 +459,13 @@ async function sendTurn(text) {
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ scenarioId, turns: requestTurns }),
+      body: JSON.stringify({ scenarioId, turns: requestTurns, provider: getProviderForRequest() }),
     });
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || '老师暂时无法回复，请稍后重试。');
+    if (!response.ok) {
+      if (response.status === 503) openSettings();
+      throw new Error(data.error || '老师暂时无法回复，请稍后重试。');
+    }
     if (scenarioId !== state.scenario?.id) return;
 
     state.turns = [...requestTurns, { role: 'teacher', content: data.teacherReply }];
@@ -380,6 +515,34 @@ function bindEvents() {
     state.switchingPersonaFromChat = false;
     showView('scenarios');
   });
+  el('btn-settings').addEventListener('click', openSettings);
+  el('btn-close-settings').addEventListener('click', closeSettings);
+  el('settings-overlay').addEventListener('click', (event) => {
+    if (event.target === el('settings-overlay')) closeSettings();
+  });
+  el('setting-provider').addEventListener('change', (event) => applyProviderToForm(event.target.value));
+  el('btn-toggle-key').addEventListener('click', () => {
+    const input = el('setting-api-key');
+    const showing = input.type === 'text';
+    input.type = showing ? 'password' : 'text';
+    el('btn-toggle-key').textContent = showing ? '显示' : '隐藏';
+  });
+  el('btn-save-settings').addEventListener('click', saveSettings);
+  el('btn-clear-key').addEventListener('click', () => {
+    el('setting-api-key').value = '';
+    if (state.providerConfig) {
+      state.providerConfig.apiKey = '';
+      persistProviderConfig();
+      setStatus('已清除浏览器 Key。');
+    }
+  });
+  el('btn-reset-settings').addEventListener('click', () => {
+    state.providerConfig = null;
+    persistProviderConfig();
+    el('setting-api-key').value = '';
+    openSettings();
+    setStatus('已恢复 .env 兜底配置。');
+  });
   el('btn-mute').addEventListener('click', () => {
     state.muted = !state.muted;
     el('btn-mute').setAttribute('aria-pressed', String(state.muted));
@@ -406,6 +569,15 @@ async function init() {
     const catalog = await response.json();
     state.personas = catalog.personas;
     state.scenarios = catalog.scenarios;
+    state.providers = catalog.providers ?? [];
+    try {
+      const status = await (await fetch('/api/config-status')).json();
+      state.envHasKey = Boolean(status.hasEnvKey);
+    } catch {
+      state.envHasKey = false;
+    }
+    loadProviderConfig();
+    refreshProviderBadge();
     renderPersonas();
     renderScenarios();
     showView('persona');

@@ -1,15 +1,10 @@
 import { getScenario } from './scenarios.js';
 import { buildSystemPrompt } from './prompt.js';
+import { resolveProvider, callProvider } from './providers.js';
+import { HttpError } from './errors.js';
 
 export const MAX_TURNS = 10;
 const CJK = /[\u3400-\u9fff]/;
-
-export class HttpError extends Error {
-  constructor(status, message) {
-    super(message);
-    this.status = status;
-  }
-}
 
 function parseModelJson(content) {
   const trimmed = String(content).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
@@ -47,8 +42,14 @@ export async function handleChat({ body, config, upstreamFetch = fetch }) {
     return { teacherReply: scenario.openingLine, expressionPairs: [] };
   }
 
-  if (!config.llmApiKey) {
-    throw new HttpError(503, '尚未配置 API Key：请在项目根目录的 .env 中填写 LLM_API_KEY 后重启服务。');
+  let provider;
+  try {
+    provider = resolveProvider(body.provider, config);
+  } catch (error) {
+    throw new HttpError(400, error.message);
+  }
+  if (!provider) {
+    throw new HttpError(503, '尚未配置模型：请在网页右上角「模型设置」中选择 Provider 并填写 API Key，或在 .env 中配置 LLM_API_KEY。');
   }
 
   const messages = [
@@ -56,33 +57,15 @@ export async function handleChat({ body, config, upstreamFetch = fetch }) {
     ...turns,
   ];
 
-  let response;
+  let content;
   try {
-    response = await upstreamFetch(`${config.llmBaseUrl}/chat/completions`, {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        authorization: `Bearer ${config.llmApiKey}`,
-      },
-      body: JSON.stringify({
-        model: config.llmModel,
-        messages,
-        temperature: 0.7,
-      }),
-      signal: AbortSignal.timeout(30000),
-    });
-  } catch {
-    throw new HttpError(502, '模型服务暂时无法连接，请检查网络或 .env 中的 LLM_BASE_URL 后重试。');
+    content = await callProvider({ provider, messages, upstreamFetch });
+  } catch (error) {
+    if (error instanceof HttpError) throw error;
+    throw new HttpError(502, '模型服务暂时无法连接，请检查 Base URL 与网络后重试。');
   }
 
-  if (!response.ok) {
-    throw new HttpError(502, `模型服务返回错误（HTTP ${response.status}），请稍后重试或检查 .env 配置。`);
-  }
-
-  let payload;
   try {
-    payload = await response.json();
-    const content = payload?.choices?.[0]?.message?.content;
     const parsed = parseModelJson(content);
     if (typeof parsed.teacherReply !== 'string' || !parsed.teacherReply.trim() || CJK.test(parsed.teacherReply)) {
       throw new Error('invalid teacherReply');
