@@ -179,4 +179,44 @@ test('returns readable errors for missing key and broken upstream responses', as
     assert.equal(response.status, 502);
     assert.match((await response.json()).error, /无法连接/);
   });
+
+  await withServer({ upstreamFetch: async () => new Response(null, { status: 429 }) }, async (base) => {
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ scenarioId: 'cafe-order', turns: [{ role: 'learner', content: 'hello' }] }),
+    });
+    assert.equal(response.status, 502);
+    assert.match((await response.json()).error, /429/);
+  });
+});
+
+test('rejects Chinese teacher replies and drops pairs with no actual correction', async () => {
+  const chineseReply = stubUpstream(JSON.stringify({
+    teacherReply: '很好，你想喝点什么？',
+    expressionPairs: [],
+  }));
+  await withServer({ upstreamFetch: chineseReply }, async (base) => {
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ scenarioId: 'cafe-order', turns: [{ role: 'learner', content: 'hello' }] }),
+    });
+    assert.equal(response.status, 502);
+    assert.match((await response.json()).error, /格式不正确/);
+  });
+
+  const unchangedPair = stubUpstream(JSON.stringify({
+    teacherReply: 'Nice! Would you like anything else?',
+    expressionPairs: [{ learner: 'I would like a latte, please', teacher: 'I would like a latte, please' }],
+  }));
+  await withServer({ upstreamFetch: unchangedPair }, async (base) => {
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ scenarioId: 'cafe-order', turns: [{ role: 'learner', content: 'I would like a latte, please' }] }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).expressionPairs, []);
+  });
 });

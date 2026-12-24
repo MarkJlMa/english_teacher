@@ -4,14 +4,12 @@ export const PERSONAS = [
     label: '女老师',
     description: '温和有魅力，陪你一步步把话说自然',
     image: '/assets/teacher-female.png',
-    voicePreference: ['female'],
   },
   {
     id: 'male',
     label: '男老师',
     description: '从容帅气，带你在真实场景里从容开口',
     image: '/assets/teacher-male.png',
-    voicePreference: ['male'],
   },
 ];
 

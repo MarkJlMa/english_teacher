@@ -1,6 +1,6 @@
 # English Teacher
 
-A local, LLM-backed English scenario speaking tutor. Choose a Teacher Persona, pick a built-in Scenario, speak English to the Teacher, and get implicit in-character Correction plus a running list of Expression Pairs.
+A local, LLM-backed English scenario speaking teacher. Choose a Teacher Persona, pick a built-in Scenario, speak English to the Teacher, and get implicit in-character Correction plus a running list of Expression Pairs.
 
 ## Run locally
 

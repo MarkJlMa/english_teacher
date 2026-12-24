@@ -1,4 +1,4 @@
-import { getScenario, getPersona } from './scenarios.js';
+import { getScenario } from './scenarios.js';
 import { buildSystemPrompt } from './prompt.js';
 
 export const MAX_TURNS = 10;
@@ -22,7 +22,8 @@ function normalizePairs(pairs) {
     .filter((pair) => pair && typeof pair.learner === 'string' && typeof pair.teacher === 'string')
     .filter((pair) => !CJK.test(pair.learner) && !CJK.test(pair.teacher))
     .map((pair) => ({ learner: pair.learner.trim(), teacher: pair.teacher.trim() }))
-    .filter((pair) => pair.learner && pair.teacher);
+    .filter((pair) => pair.learner && pair.teacher && pair.learner !== pair.teacher)
+    .slice(0, 1);
 }
 
 export async function handleChat({ body, config, upstreamFetch = fetch }) {
@@ -51,7 +52,7 @@ export async function handleChat({ body, config, upstreamFetch = fetch }) {
   }
 
   const messages = [
-    { role: 'system', content: buildSystemPrompt({ scenario, persona: getPersona(body.persona) }) },
+    { role: 'system', content: buildSystemPrompt({ scenario }) },
     ...turns,
   ];
 
@@ -83,8 +84,8 @@ export async function handleChat({ body, config, upstreamFetch = fetch }) {
     payload = await response.json();
     const content = payload?.choices?.[0]?.message?.content;
     const parsed = parseModelJson(content);
-    if (typeof parsed.teacherReply !== 'string' || !parsed.teacherReply.trim()) {
-      throw new Error('empty teacherReply');
+    if (typeof parsed.teacherReply !== 'string' || !parsed.teacherReply.trim() || CJK.test(parsed.teacherReply)) {
+      throw new Error('invalid teacherReply');
     }
     return {
       teacherReply: parsed.teacherReply.trim(),

@@ -11,9 +11,9 @@ const state = {
   muted: false,
   listening: false,
   hasTranscript: false,
-  returnToChat: false,
-  lastFailedText: null,
+  switchingPersonaFromChat: false,
   recognition: null,
+  recognitionSeq: 0,
   voices: [],
 };
 
@@ -26,16 +26,13 @@ function setStatus(text, kind = '') {
   node.className = `status ${kind}`.trim();
 }
 
-function showError(message, canRetry = false) {
+function showError(message) {
   el('error-text').textContent = message;
   el('error-banner').hidden = false;
-  el('btn-retry').hidden = !canRetry;
 }
 
 function clearError() {
   el('error-banner').hidden = true;
-  el('btn-retry').hidden = true;
-  state.lastFailedText = null;
 }
 
 function showView(name) {
@@ -56,12 +53,12 @@ function renderPersonas() {
       <img class="persona-photo" src="${persona.image}" alt="${persona.label}" />
       <h3>${persona.label}</h3>
       <p>${persona.description}</p>
-      <span class="persona-cta">${state.returnToChat ? '换成这位老师' : '选她 / 他开始'}</span>
+      <span class="persona-cta">${state.switchingPersonaFromChat ? '换成这位老师' : '选她 / 他开始'}</span>
     `;
     card.addEventListener('click', () => selectPersona(persona));
     grid.append(card);
   }
-  el('btn-back-to-chat').hidden = !state.returnToChat || !state.scenario;
+  el('btn-back-to-chat').hidden = !state.switchingPersonaFromChat || !state.scenario;
 }
 
 function renderScenarios() {
@@ -85,12 +82,13 @@ function renderScenarios() {
 function selectPersona(persona) {
   state.persona = persona;
   cancelSpeech();
-  if (state.returnToChat && state.scenario) {
-    state.returnToChat = false;
+  const returning = state.switchingPersonaFromChat && state.scenario;
+  state.switchingPersonaFromChat = false;
+  if (returning) {
+    renderMessages();
     showChatView();
     return;
   }
-  state.returnToChat = false;
   renderPersonas();
   showView('scenarios');
 }
@@ -99,7 +97,7 @@ function selectScenario(scenario) {
   state.scenario = scenario;
   state.turns = [{ role: 'teacher', content: scenario.openingLine }];
   state.pairs = [];
-  state.returnToChat = false;
+  state.switchingPersonaFromChat = false;
   clearError();
   el('transcript').value = '';
   state.hasTranscript = false;
@@ -112,7 +110,7 @@ function selectScenario(scenario) {
 
 function showChatView() {
   const persona = state.persona ?? state.personas[0];
-  el('chat-avatar').src = persona.image;
+  el('chat-portrait').src = persona.image;
   el('chat-teacher-name').textContent = `${persona.label} · English Teacher`;
   el('chat-scenario-badge').textContent = state.scenario.title;
   el('chat-scenario-tagline').textContent = state.scenario.tagline;
@@ -122,7 +120,7 @@ function showChatView() {
 function renderMessages() {
   const container = el('messages');
   container.replaceChildren();
-  const personaImage = state.persona?.image ?? state.personas[0]?.image ?? '';
+  const portraitSrc = state.persona?.image ?? state.personas[0]?.image ?? '';
   for (const turn of state.turns) {
     const row = document.createElement('div');
     row.className = `msg-row ${turn.role}`;
@@ -132,20 +130,20 @@ function renderMessages() {
     const bubble = document.createElement('div');
     bubble.className = 'bubble';
     bubble.textContent = turn.content;
-    const avatar = document.createElement('div');
+    const portrait = document.createElement('div');
     if (turn.role === 'teacher') {
-      avatar.className = 'msg-avatar';
+      portrait.className = 'msg-portrait';
       const img = document.createElement('img');
-      img.src = personaImage;
+      img.src = portraitSrc;
       img.alt = 'Teacher';
-      avatar.append(img);
+      portrait.append(img);
     } else {
-      avatar.className = 'msg-avatar learner-avatar';
-      avatar.textContent = 'You';
+      portrait.className = 'msg-portrait learner-portrait';
+      portrait.textContent = 'You';
     }
     const content = document.createElement('div');
     content.append(label, bubble);
-    row.append(avatar, content);
+    row.append(portrait, content);
     container.append(row);
   }
   container.scrollTop = container.scrollHeight;
@@ -181,9 +179,18 @@ function pickVoice(gender) {
   const femaleHints = ['female', 'samantha', 'zira', 'aria', 'jenny', 'karen', 'moira', 'tessa', 'victoria', 'susan', 'linda'];
   const maleHints = ['male', 'daniel', 'david', 'mark', 'guy', 'ryan', 'george', 'alex', 'fred', 'thomas'];
   const hints = gender === 'male' ? maleHints : femaleHints;
-  const us = english.filter((v) => /en-US/i.test(v.lang));
-  const pool = us.length ? us : english;
-  return pool.find((v) => hints.some((hint) => v.name.toLowerCase().includes(hint))) ?? pool[0] ?? null;
+  const opposite = gender === 'male' ? /female/i : /\bmale\b/i;
+  const candidates = english.filter((v) => {
+    const name = v.name.toLowerCase();
+    return gender === 'female'
+      ? (name.includes('female') || !/(?:^|[\s-])male\b/.test(name))
+      : !name.includes('female');
+  });
+  const pool = candidates.length ? candidates : english;
+  const us = pool.filter((v) => /en-US/i.test(v.lang));
+  const gb = pool.filter((v) => /en-GB/i.test(v.lang));
+  const preferred = us.length ? us : gb.length ? gb : pool;
+  return preferred.find((v) => hints.some((hint) => v.name.toLowerCase().includes(hint))) ?? preferred[0] ?? null;
 }
 
 function cancelSpeech() {
@@ -225,9 +232,14 @@ function mapRecognitionError(error) {
   }
 }
 
-function stopRecognition() {
+function stopRecognition(invalidate = false) {
+  if (invalidate) state.recognitionSeq += 1;
   if (state.recognition && state.listening) {
     try { state.recognition.stop(); } catch { /* already stopped */ }
+  }
+  if (invalidate) {
+    state.recognition = null;
+    setRecordingUi(false);
   }
 }
 
@@ -239,19 +251,22 @@ function startRecognition() {
   }
   cancelSpeech();
   clearError();
+  const seq = ++state.recognitionSeq;
   const recognition = new RecognitionClass();
   recognition.lang = 'en-US';
   recognition.continuous = false;
   recognition.interimResults = true;
   recognition.maxAlternatives = 1;
-  let finalText = '';
   let hadError = false;
 
   recognition.onstart = () => {
+    if (seq !== state.recognitionSeq) return;
     setRecordingUi(true);
     setStatus('正在听你说英语…', 'listening');
   };
   recognition.onresult = (event) => {
+    if (seq !== state.recognitionSeq) return;
+    let finalText = '';
     let interim = '';
     for (let i = 0; i < event.results.length; i += 1) {
       const result = event.results[i];
@@ -263,11 +278,13 @@ function startRecognition() {
     el('btn-rerecord').hidden = false;
   };
   recognition.onerror = (event) => {
+    if (seq !== state.recognitionSeq) return;
     hadError = true;
     showError(mapRecognitionError(event));
     setStatus('语音识别未完成', 'error');
   };
   recognition.onend = () => {
+    if (seq !== state.recognitionSeq) return;
     state.recognition = null;
     setRecordingUi(false);
     if (hadError) return;
@@ -291,15 +308,17 @@ function startRecognition() {
 async function sendTurn(text) {
   if (state.waiting || !state.scenario || !text.trim()) return;
   clearError();
+  const scenarioId = state.scenario.id;
+  const learnerTurn = { role: 'learner', content: text.trim() };
+  const requestTurns = [...state.turns, learnerTurn];
+
   state.waiting = true;
   el('btn-send').disabled = true;
   el('btn-mic').disabled = true;
   el('btn-rerecord').disabled = true;
+  el('btn-switch-persona').disabled = true;
+  el('btn-switch-scenario').disabled = true;
   setStatus('老师正在回复…');
-
-  const learnerTurn = { role: 'learner', content: text.trim() };
-  state.turns.push(learnerTurn);
-  renderMessages();
   el('transcript').value = '';
   state.hasTranscript = false;
   el('btn-rerecord').hidden = true;
@@ -308,30 +327,29 @@ async function sendTurn(text) {
     const response = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        scenarioId: state.scenario.id,
-        persona: state.persona?.id,
-        turns: state.turns.slice(-10),
-      }),
+      body: JSON.stringify({ scenarioId, turns: requestTurns }),
     });
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || '老师暂时无法回复，请稍后重试。');
+    if (scenarioId !== state.scenario?.id) return;
 
-    state.turns.push({ role: 'teacher', content: data.teacherReply });
+    state.turns = [...requestTurns, { role: 'teacher', content: data.teacherReply }];
     state.pairs.push(...(Array.isArray(data.expressionPairs) ? data.expressionPairs : []));
     renderMessages();
     renderPairs();
     speak(data.teacherReply);
     setStatus('轮到你了：点「说英语」回答老师。');
   } catch (error) {
-    state.lastFailedText = learnerTurn.content;
-    showError(error.message || '老师暂时无法回复，请稍后重试。', true);
-    setStatus('发送失败', 'error');
+    el('transcript').value = learnerTurn.content;
+    showError(error.message || '老师暂时无法回复，请稍后重试。');
+    setStatus('发送失败，请重试', 'error');
   } finally {
     state.waiting = false;
     el('btn-send').disabled = state.listening;
     el('btn-mic').disabled = !RecognitionClass;
     el('btn-rerecord').disabled = false;
+    el('btn-switch-persona').disabled = false;
+    el('btn-switch-scenario').disabled = false;
   }
 }
 
@@ -342,30 +360,24 @@ function bindEvents() {
     if (event.key === 'Enter') sendTurn(el('transcript').value);
   });
   el('btn-rerecord').addEventListener('click', () => {
-    stopRecognition();
+    stopRecognition(true);
     el('transcript').value = '';
     state.hasTranscript = false;
     el('btn-rerecord').hidden = true;
     if (RecognitionClass) startRecognition();
     else el('transcript').focus();
   });
-  el('btn-retry').addEventListener('click', () => {
-    const text = state.lastFailedText;
-    if (!text) return;
-    state.turns = state.turns.filter((turn, index) => !(index === state.turns.length - 1 && turn.role === 'learner' && turn.content === text));
-    sendTurn(text);
-  });
   el('btn-switch-persona').addEventListener('click', () => {
-    state.returnToChat = true;
+    state.switchingPersonaFromChat = true;
     renderPersonas();
     showView('persona');
   });
   el('btn-back-to-chat').addEventListener('click', () => {
-    state.returnToChat = false;
+    state.switchingPersonaFromChat = false;
     showChatView();
   });
   el('btn-switch-scenario').addEventListener('click', () => {
-    state.returnToChat = false;
+    state.switchingPersonaFromChat = false;
     showView('scenarios');
   });
   el('btn-mute').addEventListener('click', () => {
@@ -390,6 +402,7 @@ async function init() {
   }
   try {
     const response = await fetch('/api/catalog');
+    if (!response.ok) throw new Error('catalog failed');
     const catalog = await response.json();
     state.personas = catalog.personas;
     state.scenarios = catalog.scenarios;
