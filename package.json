@@ -1,0 +1,14 @@
+{
+  "name": "english-teacher",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Local LLM-backed English scenario speaking tutor",
+  "type": "module",
+  "scripts": {
+    "start": "node server/index.js",
+    "test": "node --test test/*.test.js"
+  },
+  "engines": {
+    "node": ">=22"
+  }
+}

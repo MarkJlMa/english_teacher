@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>English Teacher · 情景口语陪练</title>
+  <link rel="stylesheet" href="/styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark">ET</span>
+        <div>
+          <h1>English Teacher</h1>
+          <p>情景口语陪练 · B1</p>
+        </div>
+      </div>
+      <div class="topbar-note">Speak English · Stay in character</div>
+    </header>
+
+    <main>
+      <section id="view-persona" class="view">
+        <div class="section-head">
+          <span class="eyebrow">STEP 01 / CHOOSE YOUR TEACHER</span>
+          <h2>先选一位陪你开口的老师</h2>
+          <p>形象与朗读音色会一起生效，进入对话后也可以随时更换。</p>
+        </div>
+        <div id="persona-grid" class="persona-grid"></div>
+        <div class="persona-footer">
+          <button id="btn-back-to-chat" class="btn btn-ghost" hidden>返回当前对话</button>
+        </div>
+      </section>
+
+      <section id="view-scenarios" class="view" hidden>
+        <div class="section-head">
+          <span class="eyebrow">STEP 02 / CHOOSE A SCENARIO</span>
+          <h2>选一个情景，开始用英语聊</h2>
+          <p>老师会扮演情景中的对手角色，全程英文引导，直到你想换话题。</p>
+        </div>
+        <div id="scenario-grid" class="scenario-grid"></div>
+      </section>
+
+      <section id="view-chat" class="view" hidden>
+        <div class="chat-layout">
+          <div class="chat-main card">
+            <div class="teacher-bar">
+              <img id="chat-avatar" class="teacher-avatar" alt="Teacher" />
+              <div class="teacher-meta">
+                <div class="teacher-name-row">
+                  <strong id="chat-teacher-name">老师</strong>
+                  <span id="chat-scenario-badge" class="badge">情景</span>
+                </div>
+                <p id="chat-scenario-tagline"></p>
+              </div>
+              <div class="teacher-actions">
+                <button id="btn-switch-persona" class="btn btn-subtle">换老师</button>
+                <button id="btn-switch-scenario" class="btn btn-subtle">换情景</button>
+                <button id="btn-mute" class="btn btn-subtle" aria-pressed="false">静音</button>
+              </div>
+            </div>
+
+            <div id="messages" class="messages" role="log" aria-live="polite"></div>
+
+            <div class="composer">
+              <div id="status" class="status"></div>
+              <div id="error-banner" class="error-banner" hidden>
+                <span id="error-text"></span>
+                <button id="btn-retry" class="btn btn-subtle" hidden>重发上一条</button>
+              </div>
+              <div class="input-row">
+                <button id="btn-mic" class="mic-btn" type="button" title="语音输入">
+                  <svg class="mic-icon" viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+                    <path d="M12 14a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v5a3 3 0 0 0 3 3Zm5-3a5 5 0 0 1-10 0M12 19v3m-4 0h8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  </svg>
+                  <span id="mic-label">说英语</span>
+                </button>
+                <input id="transcript" type="text" placeholder="说出的话会落在这里，确认后发送；也可以直接打字" autocomplete="off" />
+                <button id="btn-rerecord" class="btn btn-subtle" type="button" hidden>重录</button>
+                <button id="btn-send" class="btn btn-primary" type="button">发送</button>
+              </div>
+            </div>
+          </div>
+
+          <aside class="pairs-panel card">
+            <div class="pairs-head">
+              <h3>Expression Pairs</h3>
+              <span id="pairs-count" class="count-pill">0</span>
+            </div>
+            <p class="pairs-sub">你的原句 → 老师的自然说法</p>
+            <div id="pairs-list" class="pairs-list"></div>
+            <div id="pairs-empty" class="pairs-empty">老师重述过你的句子后，会在这里自动并列记录。</div>
+          </aside>
+        </div>
+      </section>
+    </main>
+  </div>
+  <script type="module" src="/app.js"></script>
+</body>
+</html>
