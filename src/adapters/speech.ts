@@ -97,20 +97,46 @@ export function createSpeechAdapter(emit: (action: SessionAction) => void): Spee
 
   let recognition: RecognitionInstance | null = null;
   let recognitionSeq = 0;
+  let speakSeq = 0;
+  let speakTimer: ReturnType<typeof setTimeout> | null = null;
 
   function cancelSpeech() {
+    speakSeq += 1;
+    const wasSpeaking = speakTimer !== null;
+    if (speakTimer) {
+      clearTimeout(speakTimer);
+      speakTimer = null;
+    }
     synth?.cancel();
+    if (wasSpeaking) emit({ type: 'speechEnded' });
+  }
+
+  function endSpeech(seq: number) {
+    if (seq !== speakSeq) return;
+    if (speakTimer) {
+      clearTimeout(speakTimer);
+      speakTimer = null;
+    }
+    emit({ type: 'speechEnded' });
   }
 
   function speak(text: string, personaId: string | null) {
-    if (!synth || !text) return;
     cancelSpeech();
+    if (!synth || !text) return;
+    const seq = ++speakSeq;
     const utterance = new SpeechSynthesisUtterance(text);
     utterance.lang = 'en-US';
     utterance.rate = 0.92;
     const list = voices.length ? voices : synth.getVoices();
     const voice = pickVoice(list, personaId);
     if (voice) utterance.voice = voice;
+    utterance.onend = () => endSpeech(seq);
+    utterance.onerror = () => endSpeech(seq);
+    emit({ type: 'speechStarted', text });
+    // Word-count timing keeps mouth motion driven even when the browser omits utterance events.
+    const words = text.trim().split(/\s+/).length;
+    const estimatedMs = Math.min(14000, Math.max(1200, words * 420));
+    speakTimer = setTimeout(() => endSpeech(seq), estimatedMs);
     synth.speak(utterance);
   }
 

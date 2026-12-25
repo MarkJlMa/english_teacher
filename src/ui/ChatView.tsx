@@ -1,15 +1,18 @@
 import { useEffect, useRef } from 'react';
 import { personaPortrait } from '../adapters/assets.ts';
+import { PresenceStage } from '../presence/PresenceStage.tsx';
+import type { SessionStore } from '../session/store.ts';
 import type { SessionAction, SessionState } from '../session/types.ts';
 import { ExpressionPairs } from './ExpressionPairs.tsx';
 
 interface ChatViewProps {
   state: SessionState;
   dispatch(action: SessionAction): void;
+  store: SessionStore;
   speechSupported: boolean;
 }
 
-export function ChatView({ state, dispatch, speechSupported }: ChatViewProps) {
+export function ChatView({ state, dispatch, store, speechSupported }: ChatViewProps) {
   const messagesRef = useRef<HTMLDivElement>(null);
   const catalog = state.catalog;
   const persona = catalog?.personas.find((item) => item.id === state.personaId) ?? catalog?.personas[0];
@@ -33,6 +36,7 @@ export function ChatView({ state, dispatch, speechSupported }: ChatViewProps) {
     <section className="view">
       <div className="chat-layout">
         <div className="chat-main card">
+          <PresenceStage store={store} />
           <div className="teacher-bar">
             <img className="teacher-portrait" src={portraitSrc} alt="Teacher" />
             <div className="teacher-meta">

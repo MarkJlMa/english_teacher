@@ -58,7 +58,12 @@ export function App({ client }: { client: SessionClient }) {
           <ScenarioCatalog scenarios={scenarios} dispatch={dispatch} />
         ) : null}
         {state.view === 'chat' && state.catalog ? (
-          <ChatView state={state} dispatch={dispatch} speechSupported={client.speechSupported} />
+          <ChatView
+            state={state}
+            dispatch={dispatch}
+            store={client.store}
+            speechSupported={client.speechSupported}
+          />
         ) : null}
       </main>
 

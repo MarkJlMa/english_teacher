@@ -605,3 +605,26 @@ test('catalog failure and raised errors surface messages', () => {
   const unsupported = reduceSession(initialSessionState, { type: 'speechUnsupported' });
   assert.match(unsupported.state.status.text, /不支持语音识别/);
 });
+
+test('speech playback facts feed back into the session for the presence layer', () => {
+  const started = reduceSession(initialSessionState, {
+    type: 'speechStarted',
+    text: 'Welcome to Bean and Brew! What can I get for you?',
+  });
+  assert.equal(started.state.speaking, true);
+  assert.equal(started.state.speakingText, 'Welcome to Bean and Brew! What can I get for you?');
+  assert.deepEqual(started.effects, []);
+
+  const ended = reduceSession(started.state, { type: 'speechEnded' });
+  assert.equal(ended.state.speaking, false);
+  assert.equal(ended.state.speakingText, null);
+
+  const repeatedEnd = reduceSession(ended.state, { type: 'speechEnded' });
+  assert.equal(repeatedEnd.state, ended.state);
+
+  const muted = reduceSession(started.state, { type: 'muteToggled' });
+  assert.equal(muted.state.muted, true);
+  assert.equal(muted.state.speaking, false);
+  assert.equal(muted.state.speakingText, null);
+  assert.deepEqual(muted.effects, [{ type: 'cancelSpeech' }]);
+});

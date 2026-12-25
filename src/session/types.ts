@@ -95,6 +95,10 @@ export interface SessionState {
   /** True once speech recognition has produced text for the current draft (drives re-record). */
   hasTranscript: boolean;
   muted: boolean;
+  /** True while the Teacher's TTS utterance is playing; drives the presence layer. */
+  speaking: boolean;
+  /** The utterance currently being spoken, used to time mouth frames. */
+  speakingText: string | null;
   /** True while the Learner is picking a replacement Teacher Persona without leaving the chat. */
   switchingPersona: boolean;
   settingsOpen: boolean;
@@ -137,6 +141,8 @@ export type SessionAction =
     }
   | { type: 'catalogFailed' }
   | { type: 'speechUnsupported' }
+  | { type: 'speechStarted'; text: string }
+  | { type: 'speechEnded' }
   | { type: 'personaSelected'; personaId: string }
   | { type: 'scenarioSelected'; scenarioId: string }
   | { type: 'backToChat' }

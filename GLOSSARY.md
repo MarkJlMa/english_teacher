@@ -17,8 +17,12 @@ A built-in, bounded role-play situation (e.g. ordering coffee, a job interview) 
 _Avoid_: Task, Fit task
 
 **Teacher Persona**:
-The chosen visual and vocal identity of the **Teacher** (female or male), picked on the home screen and switchable mid-conversation without interrupting the **Scenario**; portrait and TTS voice change together.
+The chosen visual and vocal identity of the **Teacher** (female or male), picked on the home screen and switchable mid-conversation without interrupting the **Scenario**; it comprises the teacher's likeness, its speaking and expression states, and the matching TTS voice, which change together.
 _Avoid_: Avatar, Character skin, Teacher image
+
+**Scene**:
+The visual environment in which a **Scenario** takes place, paired one-to-one with it and showing the **Teacher Persona** as present in that place. Changing the **Scene** does not change the **Scenario**'s dialogue.
+_Avoid_: Background, Backdrop, Stage
 
 **Provider**:
 An LLM service chosen by the **Learner** in the browser, identified by a protocol, base URL, model name, and API key, and used by the local proxy to produce the **Teacher**'s replies.

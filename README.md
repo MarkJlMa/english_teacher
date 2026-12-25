@@ -1,6 +1,6 @@
 # English Teacher
 
-A local, LLM-backed English scenario speaking teacher. Choose a Teacher Persona, pick a built-in Scenario, speak English to the Teacher, and get implicit in-character Correction plus a running list of Expression Pairs.
+A local, LLM-backed English scenario speaking teacher. Choose a Teacher Persona, pick a built-in Scenario, speak English to the Teacher inside its layered parallax Scene, and get implicit in-character Correction plus a running list of Expression Pairs. The Teacher's mouth, blink, breathing and the Scene's parallax are driven locally by deterministic front-end rules, with silent fallback to static imagery.
 
 ## Run locally
 
@@ -38,15 +38,16 @@ npm test
 npm run typecheck
 ```
 
-`npm test` runs `test/api.test.js` (HTTP `/api/chat` contract with a stubbed upstream LLM) and `test/session.test.ts` (Session state machine effects and transitions). No key or network is required.
+`npm test` runs `test/api.test.js` (HTTP `/api/chat` contract with a stubbed upstream LLM), `test/session.test.ts` (Session state machine effects and transitions) and `test/presence.test.ts` (mouth rhythm, parallax and reduced-motion fallback). No key or network is required.
 
 ## Architecture
 
 - `src/session/` — host-independent Session reducer, selectors, and thin external store.
 - `src/adapters/` — browser Speech (TTS + `SpeechRecognition`), Transport (`/api/*`), Provider Storage, Assets, EffectRunner, and client wiring.
 - `src/ui/` — React views driven by `useSyncExternalStore`.
+- `src/presence/` — standalone RAF presence layer subscribing to the Session snapshot: mouth frames, blink, breathing and Scene parallax.
 - `server/` — Node 22 native ESM proxy, uncompiled; serves `/api/*` and (in production) `dist/`.
-- `public/assets/` — local Teacher Persona portraits.
+- `public/assets/` — local Teacher Persona portraits, cutouts and localized mouth/eye patches (`presence/`), plus depth-split Scene layers (`scenes/`).
 
 ## Docs
 

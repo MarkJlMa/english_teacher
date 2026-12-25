@@ -20,6 +20,8 @@ export const initialSessionState: SessionState = {
   transcript: '',
   hasTranscript: false,
   muted: false,
+  speaking: false,
+  speakingText: null,
   switchingPersona: false,
   settingsOpen: false,
   settingsNonce: 0,
@@ -120,6 +122,21 @@ export function reduceSession(state: SessionState, action: SessionAction): Reduc
       };
     }
 
+    case 'speechStarted': {
+      return {
+        state: { ...state, speaking: true, speakingText: action.text },
+        effects: [],
+      };
+    }
+
+    case 'speechEnded': {
+      if (!state.speaking) return { state, effects: [] };
+      return {
+        state: { ...state, speaking: false, speakingText: null },
+        effects: [],
+      };
+    }
+
     case 'personaSelected': {
       const persona = state.catalog?.personas.find((item) => item.id === action.personaId);
       if (!persona) return { state, effects: [] };
@@ -156,6 +173,8 @@ export function reduceSession(state: SessionState, action: SessionAction): Reduc
           phase: 'idle',
           transcript: '',
           hasTranscript: false,
+          speaking: false,
+          speakingText: null,
           switchingPersona: false,
           pendingRequestId: null,
           pendingLearnerText: null,
@@ -265,7 +284,7 @@ export function reduceSession(state: SessionState, action: SessionAction): Reduc
     case 'muteToggled': {
       const muted = !state.muted;
       return {
-        state: { ...state, muted },
+        state: { ...state, muted, ...(muted ? { speaking: false, speakingText: null } : {}) },
         effects: muted ? [{ type: 'cancelSpeech' }] : [],
       };
     }
