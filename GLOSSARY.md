@@ -32,6 +32,10 @@ _Avoid_: Feedback, Error report, Grammar note
 An English-only, side-by-side entry in the running session list showing what the **Learner** said next to the **Teacher**'s corrected or upgraded version of it; produced only when the two differ.
 _Avoid_: Mistake log, Vocabulary list, Correction card
 
+**Session**:
+A single in-memory practice run with one **Teacher Persona** and one **Scenario**, holding the turns exchanged with the **Teacher** and the resulting **Expression Pair** list until the **Learner** leaves it.
+_Avoid_: Conversation, Chat, Lesson
+
 **Scaffold**:
 The **Teacher**'s English-only supply of a word or sentence frame when the **Learner** is stuck, after which the **Teacher** waits for the **Learner** to reply. Unlike a **Correction**, it is not an error and produces no **Expression Pair**.
 _Avoid_: Hint, Translation, Help
