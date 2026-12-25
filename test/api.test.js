@@ -282,7 +282,10 @@ test('speaks Anthropic Messages protocol and normalizes its text blocks', async 
           apiKey: 'browser-claude-key',
           model: 'claude-sonnet-4-5',
         },
-        turns: [{ role: 'learner', content: 'I want a coffee' }],
+        turns: [
+          { role: 'teacher', content: 'Hi there, what can I get for you today?' },
+          { role: 'learner', content: 'I want a coffee' },
+        ],
       }),
     });
     assert.equal(response.status, 200);
@@ -329,4 +332,69 @@ test('rejects unsafe base URLs and missing browser keys', async () => {
   });
   assert.equal(missingKey.status, 400);
   assert.match(missingKey.body.error, /API Key/);
+});
+
+test('tolerates wrapped or slightly malformed JSON on later turns', async () => {
+  const secondTurn = [
+    { role: 'teacher', content: 'Hi there, welcome to Bean & Brew! What can I get for you today?' },
+    { role: 'learner', content: 'I want a latte' },
+    { role: 'teacher', content: "I'd like a latte, please. Would you like it hot or iced?" },
+    { role: 'learner', content: 'Hot, please' },
+  ];
+  const cases = [
+    {
+      content: 'Sure, here is the next turn:\n```json\n{"teacherReply": "Great! Anything to eat with that?", "expressionPairs": []}\n```',
+      expected: 'Great! Anything to eat with that?',
+    },
+    {
+      content: '{"teacherReply": "Great! Anything to eat with that?", "expressionPairs": [],}',
+      expected: 'Great! Anything to eat with that?',
+    },
+    {
+      content: '{"teacherReply": "Great! Anything\nto eat with that?", "expressionPairs": []}\n{"teacherReply": "ignore this second object"}',
+      expected: 'Great! Anything\nto eat with that?',
+    },
+  ];
+
+  for (const { content, expected } of cases) {
+    await withServer({ upstreamFetch: stubUpstream(content) }, async (base) => {
+      const response = await fetch(`${base}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ scenarioId: 'cafe-order', turns: secondTurn }),
+      });
+      assert.equal(response.status, 200);
+      assert.equal((await response.json()).teacherReply, expected);
+    });
+  }
+});
+
+test('explains why a model reply was rejected', async () => {
+  const turns = [{ role: 'learner', content: 'I want a latte' }];
+
+  await withServer(
+    { upstreamFetch: stubUpstream(JSON.stringify({ teacherReply: '很好，你想加什么？', expressionPairs: [] })) },
+    async (base) => {
+      const response = await fetch(`${base}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ scenarioId: 'cafe-order', turns }),
+      });
+      assert.equal(response.status, 502);
+      assert.match((await response.json()).error, /老师回复混入中文/);
+    },
+  );
+
+  await withServer(
+    { upstreamFetch: stubUpstream('I cannot output JSON today') },
+    async (base) => {
+      const response = await fetch(`${base}/api/chat`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ scenarioId: 'cafe-order', turns }),
+      });
+      assert.equal(response.status, 502);
+      assert.match((await response.json()).error, /未能解析 JSON/);
+    },
+  );
 });

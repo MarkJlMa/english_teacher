@@ -6,9 +6,119 @@ import { HttpError } from './errors.js';
 export const MAX_TURNS = 10;
 const CJK = /[\u3400-\u9fff]/;
 
+function stripCodeFences(text) {
+  const fenced = /```(?:json)?\s*([\s\S]*?)```/i.exec(text);
+  return fenced ? fenced[1].trim() : text;
+}
+
+function escapeControlCharsInStrings(text) {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (const ch of text) {
+    if (inString) {
+      if (escaped) {
+        out += ch;
+        escaped = false;
+      } else if (ch === '\\') {
+        out += ch;
+        escaped = true;
+      } else if (ch === '"') {
+        inString = false;
+        out += ch;
+      } else if (ch === '\n') {
+        out += '\\n';
+      } else if (ch === '\r') {
+        out += '\\r';
+      } else if (ch === '\t') {
+        out += '\\t';
+      } else {
+        out += ch;
+      }
+      continue;
+    }
+    if (ch === '"') inString = true;
+    out += ch;
+  }
+  return out;
+}
+
+function stripTrailingCommas(text) {
+  let out = '';
+  let inString = false;
+  let escaped = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      out += ch;
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let next = i + 1;
+      while (next < text.length && /\s/.test(text[next])) next += 1;
+      if (text[next] === '}' || text[next] === ']') continue;
+    }
+    out += ch;
+  }
+  return out;
+}
+
+function firstBalancedObject(text) {
+  const start = text.indexOf('{');
+  if (start < 0) return null;
+  let depth = 0;
+  let inString = false;
+  let escaped = false;
+  for (let i = start; i < text.length; i += 1) {
+    const ch = text[i];
+    if (inString) {
+      if (escaped) escaped = false;
+      else if (ch === '\\') escaped = true;
+      else if (ch === '"') inString = false;
+      continue;
+    }
+    if (ch === '"') {
+      inString = true;
+      continue;
+    }
+    if (ch === '{') depth += 1;
+    else if (ch === '}') {
+      depth -= 1;
+      if (depth === 0) return text.slice(start, i + 1);
+    }
+  }
+  return null;
+}
+
+/** Models often wrap JSON in prose, code fences, trailing commas, or raw newlines. */
 function parseModelJson(content) {
-  const trimmed = String(content).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, '');
-  return JSON.parse(trimmed);
+  const raw = String(content ?? '').trim();
+  if (!raw) return null;
+  const candidate = stripCodeFences(raw);
+  const balanced = firstBalancedObject(candidate);
+  const attempts = [candidate];
+  if (balanced) {
+    attempts.push(balanced);
+    attempts.push(stripTrailingCommas(escapeControlCharsInStrings(balanced)));
+  }
+  attempts.push(stripTrailingCommas(escapeControlCharsInStrings(candidate)));
+  for (const text of attempts) {
+    try {
+      const parsed = JSON.parse(text);
+      if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed;
+    } catch {
+      // try the next repair strategy
+    }
+  }
+  return null;
 }
 
 function normalizePairs(pairs) {
@@ -65,16 +175,26 @@ export async function handleChat({ body, config, upstreamFetch = fetch }) {
     throw new HttpError(502, '模型服务暂时无法连接，请检查 Base URL 与网络后重试。');
   }
 
-  try {
-    const parsed = parseModelJson(content);
-    if (typeof parsed.teacherReply !== 'string' || !parsed.teacherReply.trim() || CJK.test(parsed.teacherReply)) {
-      throw new Error('invalid teacherReply');
-    }
-    return {
-      teacherReply: parsed.teacherReply.trim(),
-      expressionPairs: normalizePairs(parsed.expressionPairs),
-    };
-  } catch {
-    throw new HttpError(502, '模型返回内容格式不正确，请重试一轮。');
+  if (content === null || content === undefined) {
+    throw new HttpError(502, '模型返回内容格式不正确（上游返回结构异常），请重试一轮或换一个模型。');
   }
+
+  const parsed = parseModelJson(content);
+  if (!parsed) {
+    console.warn('[chat] 模型输出无法解析为 JSON:', String(content).slice(0, 600));
+    throw new HttpError(502, '模型返回内容格式不正确（未能解析 JSON），请重试一轮或换一个模型。');
+  }
+  if (typeof parsed.teacherReply !== 'string' || !parsed.teacherReply.trim()) {
+    console.warn('[chat] 模型输出缺少 teacherReply:', String(content).slice(0, 600));
+    throw new HttpError(502, '模型返回内容格式不正确（缺少 teacherReply），请重试一轮或换一个模型。');
+  }
+  const teacherReply = parsed.teacherReply.trim();
+  if (CJK.test(teacherReply)) {
+    console.warn('[chat] 老师回复混入中文:', teacherReply.slice(0, 300));
+    throw new HttpError(502, '模型返回内容格式不正确（老师回复混入中文），请重试一轮或换一个模型。');
+  }
+  return {
+    teacherReply,
+    expressionPairs: normalizePairs(parsed.expressionPairs),
+  };
 }

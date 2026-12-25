@@ -23,6 +23,7 @@ export function buildSystemPrompt({ scenario }) {
     '',
     'Respond with strict JSON only, using this exact shape:',
     '{"teacherReply": string, "expressionPairs": [{"learner": string, "teacher": string}]}',
+    'Output ONLY one compact JSON object on a single line. No markdown code fences, no prose before or after, no trailing commas, no second JSON object, no escaped raw newlines inside strings.',
     'Both fields in every expression pair must be English only, with no Chinese gloss or explanation. When there is no Correction, expressionPairs must be [].',
   ].join('\n');
 }

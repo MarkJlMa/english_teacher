@@ -156,12 +156,15 @@ export async function callProvider({ provider, messages, upstreamFetch }) {
     headers['x-api-key'] = provider.apiKey;
     headers['anthropic-version'] = '2023-06-01';
     const system = messages.find((m) => m.role === 'system')?.content ?? '';
+    // Anthropic requires the first message to be from the user; the opening line is already in system.
+    const conversation = messages.filter((m) => m.role !== 'system');
+    while (conversation.length && conversation[0].role === 'assistant') conversation.shift();
     body = {
       model: provider.model,
       max_tokens: 1024,
       temperature: 0.7,
       system,
-      messages: messages.filter((m) => m.role !== 'system'),
+      messages: conversation,
     };
   } else {
     url = `${provider.baseUrl}/chat/completions`;
@@ -181,7 +184,7 @@ export async function callProvider({ provider, messages, upstreamFetch }) {
   try {
     payload = await response.json();
   } catch {
-    throw new HttpError(502, '模型返回内容格式不正确，请重试一轮。');
+    throw new HttpError(502, '模型返回内容格式不正确（上游响应不是有效 JSON），请重试一轮或换一个模型。');
   }
   return extractReply(payload, provider.protocol);
 }
