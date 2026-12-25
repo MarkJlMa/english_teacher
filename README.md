@@ -25,7 +25,7 @@ npm start
 
 The Node proxy serves the built `dist/` client and `/api/*` together at `http://127.0.0.1:3000`.
 
-Open the app in Chrome or Edge for voice input. Other browsers fall back to typing. Click **模型设置**, choose a Provider (OpenAI, Anthropic, Gemini, DeepSeek, Qwen, GLM, Kimi, Ark, MiniMax, SiliconFlow, xAI, Mistral, Groq, OpenRouter, local Ollama, or a custom OpenAI-compatible endpoint), enter your API key and model, then save.
+Open the app in Chrome or Edge for voice input. Other browsers fall back to typing. Click **模型设置**, choose a Provider (OpenAI, Anthropic, Gemini, DeepSeek, Qwen, GLM, Kimi, Ark, MiniMax, SiliconFlow, xAI, Mistral, Groq, OpenRouter, local Ollama, or a custom OpenAI-compatible endpoint), pick one of that vendor's current models from the dropdown (or choose **自定义模型名…**), enter your API key, then save. Model IDs in the catalog are refreshed against vendor docs; different vendors and models vary significantly in JSON output reliability.
 
 The key is stored in this browser's `localStorage` (`english_teacher_provider_v1`) and sent only to the loopback proxy and the chosen Provider. As a fallback, `.env` (see `.env.example`) still works when no browser key is set.
 

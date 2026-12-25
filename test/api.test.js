@@ -369,6 +369,23 @@ test('tolerates wrapped or slightly malformed JSON on later turns', async () => 
   }
 });
 
+test('GET /api/catalog exposes current per-vendor model choices', async () => {
+  await withServer({}, async (base) => {
+    const response = await fetch(`${base}/api/catalog`);
+    assert.equal(response.status, 200);
+    const { providers } = await response.json();
+    assert.equal(providers.length, 16);
+    const byId = Object.fromEntries(providers.map((provider) => [provider.id, provider]));
+    assert.equal(byId.deepseek.defaultModel, 'deepseek-flash');
+    assert.ok(byId.deepseek.suggestedModels.includes('deepseek-v4-pro'));
+    assert.ok(!byId.deepseek.suggestedModels.includes('deepseek-chat'));
+    assert.ok(byId.gemini.suggestedModels.every((model) => !/^gemini-2\./.test(model)));
+    assert.ok(byId.kimi.suggestedModels.every((model) => model.startsWith('kimi-k3')));
+    assert.ok(byId.anthropic.suggestedModels.includes('claude-sonnet-5-6'));
+    assert.ok(byId.ark.suggestedModels.length > 0);
+  });
+});
+
 test('explains why a model reply was rejected', async () => {
   const turns = [{ role: 'learner', content: 'I want a latte' }];
 

@@ -181,8 +181,12 @@ export async function handleChat({ body, config, upstreamFetch = fetch }) {
 
   const parsed = parseModelJson(content);
   if (!parsed) {
+    const snippet = String(content).replace(/\s+/g, ' ').trim().slice(0, 80);
     console.warn('[chat] 模型输出无法解析为 JSON:', String(content).slice(0, 600));
-    throw new HttpError(502, '模型返回内容格式不正确（未能解析 JSON），请重试一轮或换一个模型。');
+    throw new HttpError(
+      502,
+      `模型返回内容格式不正确（未能解析 JSON${snippet ? `，模型输出开头：${snippet}` : ''}），请重试一轮或换一个模型。`,
+    );
   }
   if (typeof parsed.teacherReply !== 'string' || !parsed.teacherReply.trim()) {
     console.warn('[chat] 模型输出缺少 teacherReply:', String(content).slice(0, 600));

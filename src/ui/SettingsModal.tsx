@@ -22,7 +22,7 @@ interface SettingsForm {
 }
 
 const DEFAULT_HINT =
-  '模型名可按你的账号实际可用模型自由修改；Key 只存本浏览器，不写入项目文件或第三方服务。';
+  '不同厂商、不同模型对 JSON 结构化输出的稳定性差异很大；若仍报格式错误，优先换用上方列表中的较新模型。Key 只存本浏览器，不写入项目文件或第三方服务。';
 
 function initialForm(config: ProviderConfig | null, providers: ProviderInfo[]): SettingsForm {
   const provider = providers.find((item) => item.id === config?.providerId) ?? providers[0];
@@ -46,6 +46,10 @@ export function SettingsModal({
   const [showKey, setShowKey] = useState(false);
 
   const selected = providers.find((item) => item.id === form.providerId) ?? providers[0];
+  const modelOptions = (selected?.suggestedModels ?? []).filter(
+    (model) => !/[\u3400-\u9fff]/.test(model),
+  );
+  const customModel = !modelOptions.includes(form.model.trim());
 
   const groups: { group: string; items: ProviderInfo[] }[] = [];
   for (const provider of providers) {
@@ -66,6 +70,17 @@ export function SettingsModal({
       baseUrl: provider.baseUrl,
       model: provider.defaultModel,
     }));
+  }
+
+  function handleModelSelect(value: string) {
+    if (value === '__custom__') {
+      setForm((current) => ({
+        ...current,
+        model: modelOptions.includes(current.model.trim()) ? '' : current.model,
+      }));
+      return;
+    }
+    setForm((current) => ({ ...current, model: value }));
   }
 
   function handleSave() {
@@ -140,27 +155,38 @@ export function SettingsModal({
           </div>
           <div className="field">
             <label htmlFor="setting-model">
-              模型名{' '}
+              模型{' '}
               <span className="protocol-tag">
                 {selected ? (selected.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容') : ''}
               </span>
             </label>
-            <input
+            <select
               id="setting-model"
-              type="text"
-              list="model-suggestions"
-              placeholder="例如 deepseek-chat"
-              autoComplete="off"
-              value={form.model}
-              onChange={(event) =>
-                setForm((current) => ({ ...current, model: event.target.value }))
-              }
-            />
-            <datalist id="model-suggestions">
-              {(selected?.suggestedModels ?? []).map((model) => (
-                <option key={model} value={model} />
+              value={customModel ? '__custom__' : form.model.trim()}
+              onChange={(event) => handleModelSelect(event.target.value)}
+            >
+              {modelOptions.map((model) => (
+                <option key={model} value={model}>
+                  {model}
+                </option>
               ))}
-            </datalist>
+              <option value="__custom__">
+                {modelOptions.length ? '自定义模型名…' : '自定义（按厂商要求填写）'}
+              </option>
+            </select>
+            {customModel ? (
+              <input
+                id="setting-model-custom"
+                type="text"
+                aria-label="自定义模型名"
+                placeholder="填入厂商模型 ID 或接入点 ID"
+                autoComplete="off"
+                value={form.model}
+                onChange={(event) =>
+                  setForm((current) => ({ ...current, model: event.target.value }))
+                }
+              />
+            ) : null}
           </div>
         </div>
         <div className="field">
