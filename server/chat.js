@@ -179,7 +179,29 @@ export async function handleChat({ body, config, upstreamFetch = fetch }) {
     throw new HttpError(502, '模型返回内容格式不正确（上游返回结构异常），请重试一轮或换一个模型。');
   }
 
-  const parsed = parseModelJson(content);
+  let parsed = parseModelJson(content);
+  if (!parsed) {
+    console.warn('[chat] 首轮输出不是 JSON，尝试一次结构修复:', String(content).slice(0, 300));
+    const repairMessages = [
+      ...messages,
+      { role: 'assistant', content: String(content).slice(0, 1200) },
+      {
+        role: 'user',
+        content:
+          'Your previous response was plain text, not a JSON object. Output ONLY one JSON object with exactly two keys: {"teacherReply": string, "expressionPairs": [{"learner": string, "teacher": string}]}. No prose, no markdown, no Chinese.',
+      },
+    ];
+    try {
+      const repaired = await callProvider({ provider, messages: repairMessages, upstreamFetch });
+      if (repaired) {
+        parsed = parseModelJson(repaired);
+        if (parsed) content = repaired;
+      }
+    } catch (error) {
+      console.warn('[chat] 结构修复请求失败:', error instanceof Error ? error.message : String(error));
+    }
+  }
+
   if (!parsed) {
     const snippet = String(content).replace(/\s+/g, ' ').trim().slice(0, 80);
     console.warn('[chat] 模型输出无法解析为 JSON:', String(content).slice(0, 600));

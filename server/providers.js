@@ -141,6 +141,21 @@ export function resolveProvider(input, config) {
   };
 }
 
+export function resolveProviderForModelList(input) {
+  const provider = getProvider(input?.providerId);
+  const protocol = input?.protocol || provider?.protocol || 'openai';
+  if (protocol !== 'openai' && protocol !== 'anthropic') {
+    throw new Error('不支持的上游协议。');
+  }
+  const baseUrl = validateBaseUrl(input?.baseUrl || provider?.baseUrl);
+  const apiKey = typeof input?.apiKey === 'string' ? input.apiKey.trim() : '';
+  if (!baseUrl) throw new Error('请填写 Base URL。');
+  if (!apiKey && !(provider?.keyOptional || input?.keyOptional)) {
+    throw new Error('请填写 API Key。');
+  }
+  return { baseUrl, apiKey, protocol, providerId: input?.providerId || '' };
+}
+
 function extractReply(payload, protocol) {
   if (protocol === 'anthropic') {
     const blocks = payload?.content;
@@ -155,7 +170,36 @@ function extractReply(payload, protocol) {
   return null;
 }
 
-export async function callProvider({ provider, messages, upstreamFetch }) {
+const RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    teacherReply: { type: 'string' },
+    expressionPairs: {
+      type: 'array',
+      items: {
+        type: 'object',
+        properties: { learner: { type: 'string' }, teacher: { type: 'string' } },
+        required: ['learner', 'teacher'],
+        additionalProperties: false,
+      },
+    },
+  },
+  required: ['teacherReply', 'expressionPairs'],
+  additionalProperties: false,
+};
+
+function jsonFormatField(protocol) {
+  if (protocol === 'anthropic') {
+    return { output_config: { format: { type: 'json_schema', schema: RESPONSE_SCHEMA } } };
+  }
+  return { response_format: { type: 'json_object' } };
+}
+
+function looksLikeUnsupportedJsonFormat(text) {
+  return /response_format|output_config|json_object|json_schema|not supported|unsupported/i.test(text);
+}
+
+async function requestCompletion({ provider, messages, upstreamFetch, format }) {
   const headers = { 'content-type': 'application/json' };
   let url;
   let body;
@@ -173,11 +217,12 @@ export async function callProvider({ provider, messages, upstreamFetch }) {
       temperature: 0.7,
       system,
       messages: conversation,
+      ...format,
     };
   } else {
     url = `${provider.baseUrl}/chat/completions`;
     headers.authorization = `Bearer ${provider.apiKey}`;
-    body = { model: provider.model, messages, temperature: 0.7 };
+    body = { model: provider.model, messages, temperature: 0.7, ...format };
   }
   const response = await upstreamFetch(url, {
     method: 'POST',
@@ -185,14 +230,88 @@ export async function callProvider({ provider, messages, upstreamFetch }) {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(30000),
   });
+  const text = await response.text();
+  return { response, text };
+}
+
+export async function callProvider({ provider, messages, upstreamFetch }) {
+  let result = await requestCompletion({
+    provider,
+    messages,
+    upstreamFetch,
+    format: jsonFormatField(provider.protocol),
+  });
+
+  // Some OpenAI-compatible endpoints reject response_format / output_config; retry once without it.
+  if (result.response.status === 400 && looksLikeUnsupportedJsonFormat(result.text)) {
+    result = await requestCompletion({ provider, messages, upstreamFetch, format: null });
+  }
+
+  if (!result.response.ok) {
+    let detail = '';
+    try {
+      detail = JSON.parse(result.text)?.error?.message ?? '';
+    } catch {
+      detail = result.text.slice(0, 120);
+    }
+    throw new HttpError(
+      502,
+      `模型服务返回错误（HTTP ${result.response.status}${detail ? `，${detail.slice(0, 120)}` : ''}），请检查模型名、额度或 Key 后重试。`,
+    );
+  }
+
+  let payload;
+  try {
+    payload = JSON.parse(result.text);
+  } catch {
+    throw new HttpError(502, '模型返回内容格式不正确（上游响应不是有效 JSON），请重试一轮或换一个模型。');
+  }
+  return extractReply(payload, provider.protocol);
+}
+
+/** Fetches the live model list from the vendor's /models endpoint (OpenAI- and Anthropic-compatible). */
+export async function fetchModelList({ provider, upstreamFetch = fetch }) {
+  const headers = {};
+  if (provider.protocol === 'anthropic') {
+    headers['x-api-key'] = provider.apiKey;
+    headers['anthropic-version'] = '2023-06-01';
+  } else if (provider.apiKey) {
+    headers.authorization = `Bearer ${provider.apiKey}`;
+  }
+  let response;
+  try {
+    response = await upstreamFetch(`${provider.baseUrl}/models`, {
+      method: 'GET',
+      headers,
+      signal: AbortSignal.timeout(10000),
+    });
+  } catch {
+    throw new HttpError(502, '无法连接厂商模型列表接口，请检查网络或 Base URL，也可直接填写模型名。');
+  }
   if (!response.ok) {
-    throw new HttpError(502, `模型服务返回错误（HTTP ${response.status}），请检查模型名、额度或 Key 后重试。`);
+    throw new HttpError(
+      502,
+      `无法获取模型列表（HTTP ${response.status}），该厂商可能不支持此接口；请直接使用下拉中的推荐模型或自定义填写。`,
+    );
   }
   let payload;
   try {
     payload = await response.json();
   } catch {
-    throw new HttpError(502, '模型返回内容格式不正确（上游响应不是有效 JSON），请重试一轮或换一个模型。');
+    throw new HttpError(502, '模型列表返回内容格式不正确，请直接填写模型名。');
   }
-  return extractReply(payload, provider.protocol);
+  const raw = Array.isArray(payload?.data)
+    ? payload.data
+    : Array.isArray(payload?.models)
+      ? payload.models
+      : [];
+  const models = [
+    ...new Set(
+      raw
+        .map((item) => (typeof item === 'string' ? item : item?.id))
+        .filter((id) => typeof id === 'string' && id.trim())
+        .map((id) => id.trim()),
+    ),
+  ].sort((a, b) => a.localeCompare(b));
+  return models;
 }

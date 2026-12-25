@@ -12,6 +12,7 @@ interface SettingsModalProps {
   onSave(config: ProviderConfig): boolean;
   onClearKey(): void;
   onReset(): void;
+  onFetchModels(config: ProviderConfig): Promise<string[]>;
 }
 
 interface SettingsForm {
@@ -41,14 +42,18 @@ export function SettingsModal({
   onSave,
   onClearKey,
   onReset,
+  onFetchModels,
 }: SettingsModalProps) {
   const [form, setForm] = useState<SettingsForm>(() => initialForm(providerConfig, providers));
   const [showKey, setShowKey] = useState(false);
+  const [fetchedModels, setFetchedModels] = useState<string[] | null>(null);
+  const [fetching, setFetching] = useState(false);
+  const [fetchError, setFetchError] = useState<string | null>(null);
 
   const selected = providers.find((item) => item.id === form.providerId) ?? providers[0];
-  const modelOptions = (selected?.suggestedModels ?? []).filter(
-    (model) => !/[\u3400-\u9fff]/.test(model),
-  );
+  const modelOptions =
+    fetchedModels ??
+    (selected?.suggestedModels ?? []).filter((model) => !/[\u3400-\u9fff]/.test(model));
   const customModel = !modelOptions.includes(form.model.trim());
 
   const groups: { group: string; items: ProviderInfo[] }[] = [];
@@ -70,6 +75,8 @@ export function SettingsModal({
       baseUrl: provider.baseUrl,
       model: provider.defaultModel,
     }));
+    setFetchedModels(null);
+    setFetchError(null);
   }
 
   function handleModelSelect(value: string) {
@@ -98,6 +105,31 @@ export function SettingsModal({
   function handleClearKey() {
     setForm((current) => ({ ...current, apiKey: '' }));
     onClearKey();
+  }
+
+  async function handleFetchModels() {
+    setFetching(true);
+    setFetchError(null);
+    try {
+      const models = await onFetchModels({
+        providerId: form.providerId,
+        protocol: selected?.protocol ?? 'openai',
+        baseUrl: form.baseUrl.trim(),
+        model: form.model.trim(),
+        apiKey: form.apiKey.trim(),
+        keyOptional: Boolean(selected?.keyOptional),
+      });
+      setFetchedModels(models);
+      if (models.length === 0) {
+        setFetchError('该端点未返回可用模型，请手动填写模型名。');
+      }
+    } catch (error) {
+      setFetchError(
+        error instanceof Error ? error.message : '获取模型列表失败，请直接使用推荐模型或手动填写。',
+      );
+    } finally {
+      setFetching(false);
+    }
   }
 
   return (
@@ -154,12 +186,22 @@ export function SettingsModal({
             />
           </div>
           <div className="field">
-            <label htmlFor="setting-model">
-              模型{' '}
-              <span className="protocol-tag">
-                {selected ? (selected.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容') : ''}
-              </span>
-            </label>
+            <div className="model-label-row">
+              <label htmlFor="setting-model">
+                模型{' '}
+                <span className="protocol-tag">
+                  {selected ? (selected.protocol === 'anthropic' ? 'Anthropic' : 'OpenAI 兼容') : ''}
+                </span>
+              </label>
+              <button
+                className="btn btn-subtle btn-mini"
+                type="button"
+                disabled={fetching}
+                onClick={handleFetchModels}
+              >
+                {fetching ? '获取中…' : '获取模型列表'}
+              </button>
+            </div>
             <select
               id="setting-model"
               value={customModel ? '__custom__' : form.model.trim()}
@@ -211,7 +253,12 @@ export function SettingsModal({
             </button>
           </div>
         </div>
-        <div className="setting-hint">{selected?.modelHint || DEFAULT_HINT}</div>
+        <div className={`setting-hint${fetchError ? ' warn' : ''}`}>
+          {fetchError ||
+            (fetchedModels
+              ? `已从厂商拉取 ${fetchedModels.length} 个模型，可直接下拉选择；若不在列表中仍可自定义填写。`
+              : selected?.modelHint || DEFAULT_HINT)}
+        </div>
         <div className="modal-actions">
           <button className="btn btn-primary" type="button" onClick={handleSave}>
             保存设置

@@ -71,6 +71,7 @@ export function App({ client }: { client: SessionClient }) {
           onSave={client.saveProviderConfig}
           onClearKey={client.clearProviderKey}
           onReset={client.resetProviderConfig}
+          onFetchModels={client.fetchModels}
         />
       ) : null}
     </div>

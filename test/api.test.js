@@ -297,6 +297,7 @@ test('speaks Anthropic Messages protocol and normalizes its text blocks', async 
   assert.equal(capturedHeaders['anthropic-version'], '2023-06-01');
   assert.equal(capturedBody.model, 'claude-sonnet-4-5');
   assert.equal(capturedBody.messages[0].role, 'user');
+  assert.equal(capturedBody.output_config.format.type, 'json_schema');
   assert.match(capturedBody.system, /B1/);
 });
 
@@ -414,4 +415,146 @@ test('explains why a model reply was rejected', async () => {
       assert.match((await response.json()).error, /未能解析 JSON/);
     },
   );
+});
+
+test('POST /api/models fetches and normalizes the vendor model list', async () => {
+  let capturedUrl;
+  let capturedAuth;
+  const upstreamFetch = async (url, options) => {
+    capturedUrl = url;
+    capturedAuth = options.headers.authorization;
+    return new Response(
+      JSON.stringify({ data: [{ id: 'z-model' }, { id: 'a-model' }, { id: 'a-model' }] }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  await withServer({ upstreamFetch }, async (base) => {
+    const response = await fetch(`${base}/api/models`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        provider: {
+          providerId: 'deepseek',
+          baseUrl: 'https://api.deepseek.com/v1',
+          apiKey: 'sk-list-test',
+          model: 'deepseek-flash',
+        },
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.deepEqual((await response.json()).models, ['a-model', 'z-model']);
+  });
+
+  assert.equal(capturedUrl, 'https://api.deepseek.com/v1/models');
+  assert.equal(capturedAuth, 'Bearer sk-list-test');
+});
+
+test('POST /api/models rejects unsafe base URLs and missing keys', async () => {
+  await withServer({}, async (base) => {
+    const unsafe = await fetch(`${base}/api/models`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        provider: { providerId: 'custom', baseUrl: 'http://192.168.1.10/v1', apiKey: 'k' },
+      }),
+    });
+    assert.equal(unsafe.status, 400);
+    assert.match((await unsafe.json()).error, /https:\/\//);
+
+    const missingKey = await fetch(`${base}/api/models`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ provider: { providerId: 'openai' } }),
+    });
+    assert.equal(missingKey.status, 400);
+    assert.match((await missingKey.json()).error, /API Key/);
+
+    const unsupported = await fetch(`${base}/api/models`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        provider: { providerId: 'custom', baseUrl: 'https://example.com/v1', apiKey: 'k' },
+      }),
+    });
+    assert.equal(unsupported.status, 502);
+  });
+});
+
+test('requests native JSON mode and falls back when a vendor rejects response_format', async () => {
+  let call = 0;
+  const bodies = [];
+  const upstreamFetch = async (_url, options) => {
+    const body = JSON.parse(options.body);
+    bodies.push(body);
+    call += 1;
+    if (call === 1) {
+      return new Response(JSON.stringify({ error: { message: 'response_format is not supported' } }), {
+        status: 400,
+        headers: { 'content-type': 'application/json' },
+      });
+    }
+    return new Response(
+      JSON.stringify({
+        choices: [{ message: { role: 'assistant', content: '{"teacherReply": "Sure! Anything else?", "expressionPairs": []}' } }],
+      }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  await withServer({ upstreamFetch }, async (base) => {
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        scenarioId: 'cafe-order',
+        turns: [{ role: 'learner', content: 'I want a cappuccino' }],
+      }),
+    });
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).teacherReply, 'Sure! Anything else?');
+  });
+
+  assert.deepEqual(bodies[0].response_format, { type: 'json_object' });
+  assert.equal(bodies[1].response_format, undefined);
+});
+
+test('recovers when a model replies in plain English instead of JSON', async () => {
+  let call = 0;
+  const upstreamFetch = async (_url, options) => {
+    call += 1;
+    const content =
+      call === 1
+        ? 'Great choice! A more natural way to order is "Could I have a cappuccino, please?"'
+        : JSON.stringify({
+            teacherReply: 'Great choice! Could I have a cappuccino, please? Anything to eat?',
+            expressionPairs: [
+              { learner: 'I want a cappuccino', teacher: 'Could I have a cappuccino, please?' },
+            ],
+          });
+    return new Response(
+      JSON.stringify({ choices: [{ message: { role: 'assistant', content } }] }),
+      { status: 200, headers: { 'content-type': 'application/json' } },
+    );
+  };
+
+  await withServer({ upstreamFetch }, async (base) => {
+    const response = await fetch(`${base}/api/chat`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        scenarioId: 'cafe-order',
+        turns: [
+          { role: 'teacher', content: 'Hi there, what can I get for you today?' },
+          { role: 'learner', content: 'I want a cappuccino' },
+        ],
+      }),
+    });
+    assert.equal(response.status, 200);
+    const data = await response.json();
+    assert.match(data.teacherReply, /cappuccino/);
+    assert.equal(data.expressionPairs.length, 1);
+  });
+
+  assert.equal(call, 2);
 });

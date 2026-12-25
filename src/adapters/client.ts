@@ -20,6 +20,7 @@ export interface SessionClient {
   saveProviderConfig(config: ProviderConfig): boolean;
   clearProviderKey(): void;
   resetProviderConfig(): void;
+  fetchModels(config: ProviderConfig): Promise<string[]>;
 }
 
 export interface SessionClientDeps {
@@ -72,6 +73,9 @@ export function createSessionClient(deps: SessionClientDeps = {}): SessionClient
         activeRunner.dispatch({ type: 'errorRaised', message: STORAGE_ERROR });
       }
       activeRunner.dispatch({ type: 'providerConfigReset' });
+    },
+    fetchModels(config) {
+      return transport.listModels({ provider: config });
     },
     async bootstrap() {
       if (!speech.recognitionSupported) {

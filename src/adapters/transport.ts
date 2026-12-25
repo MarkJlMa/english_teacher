@@ -1,6 +1,7 @@
 import type {
   Catalog,
   ExpressionPair,
+  ProviderConfig,
   ProviderPayload,
   Turn,
 } from '../session/types.ts';
@@ -31,9 +32,14 @@ export interface CatalogResult {
   envHasKey: boolean;
 }
 
+export interface ModelListRequest {
+  provider?: ProviderConfig;
+}
+
 export interface Transport {
   loadCatalog(): Promise<CatalogResult>;
   requestChat(payload: ChatRequestPayload): Promise<ChatResult>;
+  listModels(payload: ModelListRequest): Promise<string[]>;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -126,6 +132,37 @@ export function createTransport(options: { fetchImpl?: typeof fetch } = {}): Tra
         ? data.expressionPairs.filter(isPair)
         : [];
       return { teacherReply: data.teacherReply, expressionPairs };
+    },
+
+    async listModels({ provider }) {
+      let response: Response;
+      try {
+        response = await fetchImpl('/api/models', {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ provider }),
+        });
+      } catch {
+        throw new TransportError('无法连接本地服务，请确认服务正在运行后重试。');
+      }
+      let data: unknown = null;
+      try {
+        data = await response.json();
+      } catch {
+        data = null;
+      }
+      if (!response.ok) {
+        const message =
+          isRecord(data) && typeof data.error === 'string' && data.error
+            ? data.error
+            : '获取模型列表失败，请直接填写模型名。';
+        throw new TransportError(message, response.status);
+      }
+      const models =
+        isRecord(data) && Array.isArray(data.models)
+          ? data.models.filter((item): item is string => typeof item === 'string')
+          : [];
+      return models;
     },
   };
 }

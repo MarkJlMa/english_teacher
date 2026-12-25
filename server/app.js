@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url';
 import { handleChat } from './chat.js';
 import { HttpError } from './errors.js';
 import { SCENARIOS, PERSONAS } from './scenarios.js';
-import { PROVIDERS } from './providers.js';
+import { PROVIDERS, fetchModelList, resolveProviderForModelList } from './providers.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const webRoot = path.resolve(here, '..', 'dist');
@@ -96,6 +96,42 @@ export function createServer({ config, upstreamFetch = fetch }) {
 
     if (pathname === '/api/config-status' && req.method === 'GET') {
       sendJson(res, 200, { hasEnvKey: Boolean(config.llmApiKey), envModel: config.llmModel });
+      return;
+    }
+
+    if (pathname === '/api/models' && req.method === 'POST') {
+      let raw = '';
+      for await (const chunk of req) {
+        raw += chunk;
+        if (raw.length > 100_000) {
+          sendJson(res, 413, { error: '请求内容过大。' });
+          return;
+        }
+      }
+      let body;
+      try {
+        body = JSON.parse(raw);
+      } catch {
+        sendJson(res, 400, { error: '请求不是有效的 JSON。' });
+        return;
+      }
+      let provider;
+      try {
+        provider = resolveProviderForModelList(body.provider);
+      } catch (error) {
+        sendJson(res, 400, { error: error.message });
+        return;
+      }
+      try {
+        const models = await fetchModelList({ provider, upstreamFetch });
+        sendJson(res, 200, { models });
+      } catch (error) {
+        if (error instanceof HttpError) {
+          sendJson(res, error.status, { error: error.message });
+          return;
+        }
+        sendJson(res, 502, { error: '无法获取模型列表，请稍后重试或直接填写模型名。' });
+      }
       return;
     }
 
