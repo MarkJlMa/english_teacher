@@ -259,7 +259,8 @@ body {
   position: absolute;
   opacity: 0;
   pointer-events: none;
-  transition: opacity 0.07s linear;
+  transform-origin: center center;
+  will-change: opacity, transform;
 }
 .presence-degraded {
   position: absolute;

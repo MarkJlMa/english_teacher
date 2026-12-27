@@ -1,5 +1,3 @@
-export type MouthFrame = 'closed' | 'open' | 'wide' | 'round';
-
 export interface PresenceInput {
   speaking: boolean;
   speakingText: string | null;
@@ -11,10 +9,13 @@ export interface PresenceInput {
 }
 
 export interface PresenceFrame {
-  mouth: MouthFrame;
+  /** Continuous opacity of the single soft mouth-open patch, not a discrete frame switch. */
+  mouthOpacity: number;
+  mouthScaleY: number;
   blinkOpacity: number;
   breathY: number;
   headX: number;
+  headY: number;
   midX: number;
   midY: number;
   nearX: number;
@@ -23,49 +24,40 @@ export interface PresenceFrame {
   active: boolean;
 }
 
-function mouthForWord(word: string): MouthFrame {
-  const clean = word.replace(/[^a-z]/gi, '');
-  if (!clean) return 'closed';
-  if (/[ou]/i.test(clean)) return 'round';
-  if (/a/i.test(clean)) return 'wide';
-  return 'open';
+function estimateSpeechMs(text: string | null): number {
+  const words = text?.trim().split(/\s+/).filter(Boolean).length ?? 0;
+  return Math.min(14000, Math.max(1200, words * 420));
 }
 
-function wordWeights(text: string): number[] {
-  return text
-    .trim()
-    .split(/\s+/)
-    .filter(Boolean)
-    .map((word) => 240 + Math.min(word.replace(/[^a-z]/gi, '').length, 10) * 24);
+function smoothEnvelope(progress: number): number {
+  if (progress <= 0 || progress >= 1) return 0;
+  const fadeIn = Math.min(1, progress / 0.08);
+  const fadeOut = Math.min(1, (1 - progress) / 0.12);
+  return fadeIn * fadeOut;
 }
 
-/** Determines the mouth viseme approximation from estimated speech timing. */
-export function mouthFrameFor(input: Pick<PresenceInput, 'speaking' | 'speakingText' | 'elapsedMs'>): MouthFrame {
-  if (!input.speaking || !input.speakingText?.trim()) return 'closed';
-  const weights = wordWeights(input.speakingText);
-  if (!weights.length) return 'closed';
-  const total = weights.reduce((sum, weight) => sum + weight, 0);
-  const scale = Math.max(total, Math.min(14000, Math.max(1200, weights.length * 420))) / total;
-  const words = input.speakingText.trim().split(/\s+/);
-  let elapsed = input.elapsedMs;
-  for (let index = 0; index < weights.length; index += 1) {
-    const duration = weights[index]! * scale;
-    if (elapsed < duration) {
-      const ratio = elapsed / duration;
-      if (ratio < 0.18 || ratio > 0.88) return 'closed';
-      return mouthForWord(words[index] ?? '');
-    }
-    elapsed -= duration;
-  }
-  return 'closed';
+/**
+ * Soft continuous lip movement driven by speech cadence rather than hard frame switching.
+ * Browser TTS provides no phoneme timestamps, so exaggerated discrete mouth shapes look
+ * visibly synthetic; subtle continuous motion plus head and breathing cues reads more naturally.
+ */
+export function mouthIntensityFor(input: Pick<PresenceInput, 'speaking' | 'speakingText' | 'elapsedMs'>): number {
+  if (!input.speaking || !input.speakingText?.trim()) return 0;
+  const duration = estimateSpeechMs(input.speakingText);
+  const envelope = smoothEnvelope(input.elapsedMs / duration);
+  if (envelope <= 0) return 0;
+  const t = input.elapsedMs;
+  const phrase = 0.5 + 0.5 * Math.sin(t * 0.0042);
+  const syllable = 0.5 + 0.5 * Math.sin(t * 0.019);
+  return envelope * (0.42 + 0.35 * phrase + 0.23 * syllable);
 }
 
 function blinkAmount(t: number, speaking: boolean): number {
-  const period = speaking ? 6800 : 4200;
+  const period = speaking ? 7200 : 5200;
   const phase = t % period;
-  const duration = 170;
+  const duration = 220;
   if (phase > duration) return 0;
-  return Math.sin((phase / duration) * Math.PI);
+  return Math.sin((phase / duration) * Math.PI) * 0.85;
 }
 
 export function computePresenceFrame(input: PresenceInput): PresenceFrame {
@@ -73,10 +65,12 @@ export function computePresenceFrame(input: PresenceInput): PresenceFrame {
   const t = input.elapsedMs;
   if (!active) {
     return {
-      mouth: 'closed',
+      mouthOpacity: 0,
+      mouthScaleY: 1,
       blinkOpacity: 0,
       breathY: 0,
       headX: 0,
+      headY: 0,
       midX: 0,
       midY: 0,
       nearX: 0,
@@ -86,13 +80,16 @@ export function computePresenceFrame(input: PresenceInput): PresenceFrame {
     };
   }
   const speaking = input.speaking;
+  const intensity = mouthIntensityFor(input);
   const px = Math.max(-1, Math.min(1, input.pointerX));
   const py = Math.max(-1, Math.min(1, input.pointerY));
   return {
-    mouth: mouthFrameFor(input),
+    mouthOpacity: intensity * 0.48,
+    mouthScaleY: 0.96 + intensity * 0.07,
     blinkOpacity: blinkAmount(t, speaking),
-    breathY: Math.sin(t / (speaking ? 900 : 1800)) * (speaking ? 1.2 : 2.4),
-    headX: Math.sin(t / (speaking ? 1400 : 3100)) * (speaking ? 2.2 : 1.6),
+    breathY: Math.sin(t / (speaking ? 1100 : 1900)) * (speaking ? 1 : 2.2),
+    headX: Math.sin(t / (speaking ? 2200 : 3400)) * (speaking ? 1.8 : 1.2),
+    headY: speaking ? Math.sin(t / 1500) * 2.4 + intensity * 1.2 : Math.sin(t / 2100) * 1.2,
     midX: px * 3,
     midY: py * 2,
     nearX: px * 8,

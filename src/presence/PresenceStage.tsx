@@ -49,8 +49,6 @@ export function PresenceStage({ store }: { store: SessionStore }) {
   const nearRef = useRef<HTMLImageElement | null>(null);
   const glowRef = useRef<HTMLDivElement | null>(null);
   const mouthOpenRef = useRef<HTMLImageElement | null>(null);
-  const mouthWideRef = useRef<HTMLImageElement | null>(null);
-  const mouthRoundRef = useRef<HTMLImageElement | null>(null);
   const blinkRef = useRef<HTMLImageElement | null>(null);
 
   const pointerRef = useRef({ x: 0, y: 0 });
@@ -119,17 +117,12 @@ export function PresenceStage({ store }: { store: SessionStore }) {
       });
 
       if (mouthOpenRef.current) {
-        mouthOpenRef.current.style.opacity = frame.mouth === 'open' ? '1' : '0';
-      }
-      if (mouthWideRef.current) {
-        mouthWideRef.current.style.opacity = frame.mouth === 'wide' ? '1' : '0';
-      }
-      if (mouthRoundRef.current) {
-        mouthRoundRef.current.style.opacity = frame.mouth === 'round' ? '1' : '0';
+        mouthOpenRef.current.style.opacity = String(frame.mouthOpacity);
+        mouthOpenRef.current.style.transform = `scaleY(${frame.mouthScaleY})`;
       }
       if (blinkRef.current) blinkRef.current.style.opacity = String(frame.blinkOpacity);
       if (teacherRef.current) {
-        teacherRef.current.style.transform = `translate3d(${frame.headX}px, ${frame.breathY}px, 0)`;
+        teacherRef.current.style.transform = `translate3d(${frame.headX}px, ${frame.breathY + frame.headY}px, 0)`;
       }
       if (midRef.current) {
         midRef.current.style.transform = `translate3d(${frame.midX}px, ${frame.midY}px, 0) scale(1.012)`;
@@ -189,20 +182,6 @@ export function PresenceStage({ store }: { store: SessionStore }) {
                 ref={mouthOpenRef}
                 style={rectStyle(persona.mouthRect)}
                 src={persona.mouthOpen}
-                alt=""
-              />
-              <img
-                className="presence-patch"
-                ref={mouthWideRef}
-                style={rectStyle(persona.mouthRect)}
-                src={persona.mouthWide}
-                alt=""
-              />
-              <img
-                className="presence-patch"
-                ref={mouthRoundRef}
-                style={rectStyle(persona.mouthRect)}
-                src={persona.mouthRound}
                 alt=""
               />
               <img
